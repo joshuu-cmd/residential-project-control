@@ -103,7 +103,11 @@ function PublicDashboard() {
                       return (
                         <tr key={material.id}>
                           <td>{material.name}</td>
-                          <td>{remaining.toLocaleString()} {material.unit}</td>
+                          <td>
+                            <span className={low ? 'stock-quantity-alert' : undefined}>
+                              {remaining.toLocaleString()} {material.unit}
+                            </span>
+                          </td>
                           <td>
                             <span className={`status-pill ${low ? 'status-low' : 'status-ok'}`}>
                               {low ? 'Low stock' : 'In stock'}

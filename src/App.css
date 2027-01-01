@@ -273,6 +273,16 @@ tbody tr:last-child td {
   color: #a86114;
 }
 
+.stock-quantity-alert {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: #fff0ef;
+  color: #b42318;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
 .record-list {
   display: grid;
   gap: 0.7rem;
@@ -924,5 +934,12 @@ tbody tr:last-child td {
 
   .print-sheet tr {
     break-inside: avoid;
+  }
+
+  .print-sheet .stock-quantity-alert {
+    background: #fff0ef !important;
+    color: #b42318 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

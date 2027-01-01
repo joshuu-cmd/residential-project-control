@@ -60,6 +60,15 @@ function AdminPanel({ onClose }: Props) {
   const movementsForSelectedDate = data?.movements.filter(
     (movement) => movement.movement_date === movementDate,
   ) ?? []
+  const movementsThroughPrintDate = data?.movements.filter(
+    (movement) => movement.movement_date <= printDate,
+  ) ?? []
+  const stockForPrint = data?.materials
+    .filter((material) => printMaterialId === 'all' || material.id === printMaterialId)
+    .map((material) => ({
+      material,
+      remaining: getStockOnHand(material.id, movementsThroughPrintDate),
+    })) ?? []
   const movementsForPrint = data?.movements.filter((movement) =>
     printSelection.movements &&
     movement.movement_date === printDate &&
@@ -601,6 +610,25 @@ function AdminPanel({ onClose }: Props) {
               {printSelection.movements && (
                 <section>
                   <h2>Stock movements{printMaterialId === 'all' ? '' : ` — ${data?.materials.find((material) => material.id === printMaterialId)?.name ?? ''}`}</h2>
+                  <section className="print-stock-summary">
+                    <h3>Remaining stock at end of day</h3>
+                    {stockForPrint.length ? (
+                      <table>
+                        <thead><tr><th>Material</th><th>Remaining</th><th>Reorder level</th></tr></thead>
+                        <tbody>{stockForPrint.map(({ material, remaining }) => (
+                          <tr key={material.id}>
+                            <td>{material.name}</td>
+                            <td>
+                              <span className={remaining <= material.reorder_level ? 'stock-quantity-alert' : undefined}>
+                                {remaining.toLocaleString()} {material.unit}
+                              </span>
+                            </td>
+                            <td>{material.reorder_level.toLocaleString()} {material.unit}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    ) : <p>No material stock is available for this report.</p>}
+                  </section>
                   {movementsForPrint.length ? (
                     <table>
                       <thead><tr><th>Material</th><th>Movement</th><th>Quantity change</th><th>Counted stock</th><th>Notes</th></tr></thead>
@@ -758,35 +786,43 @@ function AdminPanel({ onClose }: Props) {
                 <div className="table-wrap">
                   <table>
                     <thead><tr><th>Material</th><th>Remaining</th><th>Alert level</th><th>Actions</th></tr></thead>
-                    <tbody>{data.materials.map((material) => (
-                      <tr key={material.id}>
-                        <td>{material.name}</td>
-                        <td>{getStockOnHand(material.id, data.movements).toLocaleString()} {material.unit}</td>
-                        <td>{material.reorder_level.toLocaleString()} {material.unit}</td>
-                        <td>
-                          <div className="stock-row-actions">
-                            <button
-                              className="button button-danger"
-                              type="button"
-                              disabled={saving}
-                              aria-label={`Reset ${material.name} stock to zero`}
-                              onClick={() => handleResetMaterial(material)}
-                            >
-                              Reset
-                            </button>
-                            <button
-                              className="button button-danger"
-                              type="button"
-                              disabled={saving}
-                              aria-label={`Delete ${material.name} and its stock movement history`}
-                              onClick={() => handleDeleteMaterial(material)}
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}</tbody>
+                    <tbody>{data.materials.map((material) => {
+                      const remaining = getStockOnHand(material.id, data.movements)
+                      const low = remaining <= material.reorder_level
+                      return (
+                        <tr key={material.id}>
+                          <td>{material.name}</td>
+                          <td>
+                            <span className={low ? 'stock-quantity-alert' : undefined}>
+                              {remaining.toLocaleString()} {material.unit}
+                            </span>
+                          </td>
+                          <td>{material.reorder_level.toLocaleString()} {material.unit}</td>
+                          <td>
+                            <div className="stock-row-actions">
+                              <button
+                                className="button button-danger"
+                                type="button"
+                                disabled={saving}
+                                aria-label={`Reset ${material.name} stock to zero`}
+                                onClick={() => handleResetMaterial(material)}
+                              >
+                                Reset
+                              </button>
+                              <button
+                                className="button button-danger"
+                                type="button"
+                                disabled={saving}
+                                aria-label={`Delete ${material.name} and its stock movement history`}
+                                onClick={() => handleDeleteMaterial(material)}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}</tbody>
                   </table>
                 </div>
               ) : <p className="empty-state">Add a material to start tracking stock.</p>}
