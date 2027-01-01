@@ -1,22 +1,40 @@
 import { useState } from 'react'
-import '/project-logo.png'
 import './App.css'
-import Admin from './admin.tsx'
+import AdminPanel from './pages/AdminPanel'
+import PublicDashboard from './pages/PublicDashboard'
 
 function App() {
   const [showAdmin, setShowAdmin] = useState(false)
+  const [dashboardVersion, setDashboardVersion] = useState(0)
+
+  function closeAdmin() {
+    setShowAdmin(false)
+    setDashboardVersion((version) => version + 1)
+  }
+
   return (
-      <div className="app">
-        <h1>Hello, Welcome to Project management site</h1>
-        <footer className="footer">
-          <hr></hr>
-          <div className="footer-content">
-            <p>© 2024 Residential Project Control. All rights reserved.</p>
-            <a onClick={() => setShowAdmin(!showAdmin)}>manage</a>
-            {showAdmin && <Admin  onClose={() => setShowAdmin(false)} />}
-          </div>
-        </footer>
-      </div>
+    <div className="app-shell">
+      <header className="site-header">
+        <a className="brand" href="/" aria-label="Residential Project Control home">
+          <img src="/project-logo.png" alt="" />
+          <span>Residential Project Control</span>
+        </a>
+        <button className="button button-outline" onClick={() => setShowAdmin(true)}>
+          Admin sign in
+        </button>
+      </header>
+
+      <main>
+        <PublicDashboard key={dashboardVersion} />
+      </main>
+
+      <footer className="site-footer">
+        <span>Residential Project Control</span>
+        <span>Project updates and site records</span>
+      </footer>
+
+      {showAdmin && <AdminPanel onClose={closeAdmin} />}
+    </div>
   )
 }
 
