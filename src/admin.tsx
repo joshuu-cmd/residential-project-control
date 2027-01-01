@@ -1,16 +1,14 @@
 
 
 
-type Props = {
-  value: string;
-  onValueChange: (value: string) => void;
-};
 
-function Admin( {value, onValueChange}: Props){
+function Admin( {onClose}: { onClose: () => void }) {
+    
     return(
         <div className="admin">
+            <button id="close-admin" onClick={onClose}>Back to public page</button>
             <h1>Admin Panel</h1>
-            <input value={value} onChange={(event) => onValueChange(event.target.value)}/>
+            <h3>Manage your projects at your convinience</h3>
         </div>
     )
 }
