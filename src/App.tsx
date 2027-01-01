@@ -19,9 +19,6 @@ function App() {
           <img src="/project-logo.png" alt="" />
           <span>Residential Project Control</span>
         </a>
-        <button className="button button-outline" onClick={() => setShowAdmin(true)}>
-          Admin sign in
-        </button>
       </header>
 
       <main>
@@ -31,6 +28,9 @@ function App() {
       <footer className="site-footer">
         <span>Residential Project Control</span>
         <span>Project updates and site records</span>
+        <button className="button button-outline" onClick={() => setShowAdmin(true)}>
+          Admin sign in
+        </button>
       </footer>
 
       {showAdmin && <AdminPanel onClose={closeAdmin} />}

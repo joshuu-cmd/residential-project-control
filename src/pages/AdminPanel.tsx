@@ -19,6 +19,18 @@ function AdminPanel({ onClose }: Props) {
   const [success, setSuccess] = useState('')
 
   useEffect(() => {
+    const previousBodyOverflow = document.body.style.overflow
+    const previousRootOverflow = document.documentElement.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.documentElement.style.overflow = 'hidden'
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousRootOverflow
+    }
+  }, [])
+
+  useEffect(() => {
     let active = true
     supabase.auth.getSession().then(({ data: authData, error: authError }) => {
       if (!active) return
@@ -233,6 +245,38 @@ function AdminPanel({ onClose }: Props) {
     setSaving(false)
   }
 
+  async function handleDeleteDailyLog(id: string) {
+    if (!window.confirm('Delete this daily work log? This cannot be undone.')) return
+
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.from('daily_logs').delete().eq('id', id)
+    if (deleteError) {
+      setError(deleteError.message)
+    } else {
+      setSuccess('Daily work log deleted.')
+      await refreshData()
+    }
+    setSaving(false)
+  }
+
+  async function handleDeleteProjectUpdate(id: string) {
+    if (!window.confirm('Remove this update from the public page? This cannot be undone.')) return
+
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.from('project_updates').delete().eq('id', id)
+    if (deleteError) {
+      setError(deleteError.message)
+    } else {
+      setSuccess('Public update deleted.')
+      await refreshData()
+    }
+    setSaving(false)
+  }
+
   async function handleSignOut() {
     const { error: signOutError } = await supabase.auth.signOut()
     if (signOutError) setError(signOutError.message)
@@ -352,18 +396,55 @@ function AdminPanel({ onClose }: Props) {
               ) : <p className="empty-state">Add a material to start tracking stock.</p>}
             </section>
 
-            {data?.dailyLogs.length ? (
-              <section className="admin-records">
-                <h3>Latest daily logs</h3>
+            <section className="admin-records">
+              <h3>Daily logs</h3>
+              {data?.dailyLogs.length ? (
                 <div className="record-list">
-                  {data.dailyLogs.slice(0, 4).map((log) => (
+                  {data.dailyLogs.map((log) => (
                     <article className="record-card" key={log.id}>
-                      <time>{formatDate(log.work_date)}</time><p>{log.work_completed}</p>
+                      <div className="record-card-header">
+                        <time>{formatDate(log.work_date)}</time>
+                        <button
+                          className="button button-danger"
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleDeleteDailyLog(log.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                      <p>{log.work_completed}</p>
+                      {log.challenges && <small>{log.challenges}</small>}
                     </article>
                   ))}
                 </div>
-              </section>
-            ) : null}
+              ) : <p className="empty-state">No daily work logs have been added.</p>}
+            </section>
+
+            <section className="admin-records">
+              <h3>Published updates</h3>
+              {data?.updates.length ? (
+                <div className="record-list">
+                  {data.updates.map((update) => (
+                    <article className="record-card" key={update.id}>
+                      <div className="record-card-header">
+                        <time>{formatDate(update.created_at.slice(0, 10))}</time>
+                        <button
+                          className="button button-danger"
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleDeleteProjectUpdate(update.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                      <h3>{update.title}</h3>
+                      <p>{update.content}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : <p className="empty-state">No public updates have been published.</p>}
+            </section>
           </>
         )}
       </section>
