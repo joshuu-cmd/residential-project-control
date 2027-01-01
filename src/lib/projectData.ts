@@ -18,7 +18,9 @@ export type ProjectData = {
 export async function fetchProjectData(): Promise<ProjectData> {
   const [materials, movements, dailyLogs, labour, updates] = await Promise.all([
     supabase.from('materials').select('*').order('name'),
-    supabase.from('stock_movements').select('*').order('movement_date', { ascending: false }),
+    supabase.from('stock_movements').select('*')
+      .order('movement_date', { ascending: false })
+      .order('created_at', { ascending: false }),
     supabase.from('daily_logs').select('*').order('work_date', { ascending: false }),
     supabase.from('labour_attendance').select('*').order('attendance_date', { ascending: false }),
     supabase.from('project_updates').select('*').order('created_at', { ascending: false }),
@@ -42,7 +44,9 @@ export async function fetchProjectData(): Promise<ProjectData> {
 export function getStockOnHand(materialId: string, movements: StockMovement[]): number {
   return movements.reduce((total, movement) => {
     if (movement.material_id !== materialId) return total
-    return total + (movement.movement_type === 'received' ? movement.quantity : -movement.quantity)
+    if (movement.movement_type === 'received') return total + movement.quantity
+    if (movement.movement_type === 'used') return total - movement.quantity
+    return total + movement.quantity
   }, 0)
 }
 

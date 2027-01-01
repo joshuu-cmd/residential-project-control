@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import Toast from '../components/Toast'
 import { supabase } from '../config/supabase'
 import { fetchProjectData, formatDate, getStockOnHand } from '../lib/projectData'
 import type { ProjectData } from '../lib/projectData'
@@ -7,16 +8,72 @@ type Props = {
   onClose: () => void
 }
 
-const today = new Date().toISOString().slice(0, 10)
+type PendingConfirmation = {
+  title: string
+  message: string
+  confirmLabel: string
+  action: () => Promise<void>
+}
+
+type PrintSelection = {
+  movements: boolean
+  dailyLogs: boolean
+  updates: boolean
+  attendance: boolean
+}
+
+type Movement = ProjectData['movements'][number]
+
+const now = new Date()
+const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
+function movementLabel(movement: Movement): string {
+  if (movement.movement_type === 'received') return 'Received'
+  if (movement.movement_type === 'used') return 'Used'
+  return 'Stock count adjustment'
+}
+
+function movementQuantityChange(movement: Movement): string {
+  if (movement.movement_type === 'used') return `-${movement.quantity.toLocaleString()}`
+  if (movement.quantity > 0) return `+${movement.quantity.toLocaleString()}`
+  return movement.quantity.toLocaleString()
+}
 
 function AdminPanel({ onClose }: Props) {
   const [session, setSession] = useState<Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session']>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [movementDate, setMovementDate] = useState(today)
+  const [printDate, setPrintDate] = useState(today)
+  const [printMaterialId, setPrintMaterialId] = useState('all')
+  const [printSelection, setPrintSelection] = useState<PrintSelection>({
+    movements: true,
+    dailyLogs: true,
+    updates: true,
+    attendance: true,
+  })
   const [data, setData] = useState<ProjectData | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null)
+  const movementsForSelectedDate = data?.movements.filter(
+    (movement) => movement.movement_date === movementDate,
+  ) ?? []
+  const movementsForPrint = data?.movements.filter((movement) =>
+    printSelection.movements &&
+    movement.movement_date === printDate &&
+    (printMaterialId === 'all' || movement.material_id === printMaterialId),
+  ) ?? []
+  const dailyLogsForPrint = data?.dailyLogs.filter(
+    (log) => printSelection.dailyLogs && log.work_date === printDate,
+  ) ?? []
+  const updatesForPrint = data?.updates.filter(
+    (update) => printSelection.updates && update.created_at.slice(0, 10) === printDate,
+  ) ?? []
+  const attendanceForPrint = data?.labour.filter(
+    (entry) => printSelection.attendance && entry.attendance_date === printDate,
+  ) ?? []
 
   useEffect(() => {
     const previousBodyOverflow = document.body.style.overflow
@@ -99,7 +156,21 @@ function AdminPanel({ onClose }: Props) {
     event.preventDefault()
     const formElement = event.currentTarget
     const form = new FormData(formElement)
+    const name = String(form.get('name')).trim()
     const openingStock = Number(form.get('opening_stock'))
+    if (!name) {
+      setError('Enter a material name.')
+      setSuccess('')
+      return
+    }
+
+    const normalizedName = name.toLowerCase()
+    if (data?.materials.some((material) => material.name.trim().toLowerCase() === normalizedName)) {
+      setError(`A material named "${name}" already exists.`)
+      setSuccess('')
+      return
+    }
+
     setSaving(true)
     setError('')
     setSuccess('')
@@ -107,7 +178,7 @@ function AdminPanel({ onClose }: Props) {
     const { data: material, error: materialError } = await supabase
       .from('materials')
       .insert({
-        name: String(form.get('name')).trim(),
+        name,
         unit: String(form.get('unit')).trim(),
         reorder_level: Number(form.get('reorder_level')),
       })
@@ -115,7 +186,11 @@ function AdminPanel({ onClose }: Props) {
       .single()
 
     if (materialError) {
-      setError(materialError.message)
+      setError(
+        materialError.code === '23505'
+          ? `A material named "${name}" already exists.`
+          : materialError.message,
+      )
     } else {
       let movementError: string | null = null
       if (openingStock > 0) {
@@ -173,6 +248,50 @@ function AdminPanel({ onClose }: Props) {
     } else {
       formElement.reset()
       setSuccess(movementType === 'used' ? 'Stock usage recorded.' : 'Stock received recorded.')
+      await refreshData()
+    }
+    setSaving(false)
+  }
+
+  async function handleStockCount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const materialId = String(form.get('material_id'))
+    const countedQuantity = Number(form.get('counted_quantity'))
+    const material = data?.materials.find((item) => item.id === materialId)
+
+    if (!material || !data) {
+      setError('Choose a material before recording a stock count.')
+      return
+    }
+    if (!Number.isFinite(countedQuantity) || countedQuantity < 0) {
+      setError('Enter a valid physical stock count of zero or more.')
+      return
+    }
+
+    const currentQuantity = getStockOnHand(materialId, data.movements)
+    const adjustment = countedQuantity - currentQuantity
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    const { error: saveError } = await supabase.from('stock_movements').insert({
+      material_id: materialId,
+      movement_type: 'adjustment',
+      quantity: adjustment,
+      counted_quantity: countedQuantity,
+      movement_date: String(form.get('count_date')),
+      notes: String(form.get('count_notes')).trim(),
+    })
+    if (saveError) {
+      setError(saveError.message)
+    } else {
+      formElement.reset()
+      setSuccess(
+        adjustment === 0
+          ? `Count verified: ${countedQuantity} ${material.unit}.`
+          : `Stock count saved; balance adjusted by ${adjustment > 0 ? '+' : ''}${adjustment} ${material.unit}.`,
+      )
       await refreshData()
     }
     setSaving(false)
@@ -245,9 +364,7 @@ function AdminPanel({ onClose }: Props) {
     setSaving(false)
   }
 
-  async function handleDeleteDailyLog(id: string) {
-    if (!window.confirm('Delete this daily work log? This cannot be undone.')) return
-
+  async function deleteDailyLog(id: string) {
     setSaving(true)
     setError('')
     setSuccess('')
@@ -261,9 +378,16 @@ function AdminPanel({ onClose }: Props) {
     setSaving(false)
   }
 
-  async function handleDeleteProjectUpdate(id: string) {
-    if (!window.confirm('Remove this update from the public page? This cannot be undone.')) return
+  function handleDeleteDailyLog(id: string) {
+    setConfirmation({
+      title: 'Delete daily work log?',
+      message: 'This will permanently delete the log from the admin and public pages.',
+      confirmLabel: 'Delete log',
+      action: () => deleteDailyLog(id),
+    })
+  }
 
+  async function deleteProjectUpdate(id: string) {
     setSaving(true)
     setError('')
     setSuccess('')
@@ -277,9 +401,96 @@ function AdminPanel({ onClose }: Props) {
     setSaving(false)
   }
 
+  function handleDeleteProjectUpdate(id: string) {
+    setConfirmation({
+      title: 'Delete published update?',
+      message: 'This will permanently remove the update from the public page.',
+      confirmLabel: 'Delete update',
+      action: () => deleteProjectUpdate(id),
+    })
+  }
+
+  async function deleteMaterial(id: string) {
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.from('materials').delete().eq('id', id)
+    if (deleteError) {
+      setError(deleteError.message)
+    } else {
+      setSuccess('Material and its stock movement history deleted.')
+      await refreshData()
+    }
+    setSaving(false)
+  }
+
+  function handleDeleteMaterial(material: ProjectData['materials'][number]) {
+    setConfirmation({
+      title: 'Permanently delete material?',
+      message: `This will delete ${material.name} and permanently erase all its stock movements and stock-count history. This cannot be undone.`,
+      confirmLabel: 'Delete material',
+      action: () => deleteMaterial(material.id),
+    })
+  }
+
+  async function resetMaterialStock(materialId: string) {
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    try {
+      const latestData = await fetchProjectData()
+      setData(latestData)
+      const material = latestData.materials.find((item) => item.id === materialId)
+      if (!material) throw new Error('That material no longer exists.')
+
+      const currentQuantity = getStockOnHand(materialId, latestData.movements)
+      const { error: saveError } = await supabase.from('stock_movements').insert({
+        material_id: materialId,
+        movement_type: 'adjustment',
+        quantity: -currentQuantity,
+        counted_quantity: 0,
+        movement_date: today,
+        notes: 'Admin reset stock to zero',
+      })
+      if (saveError) throw new Error(saveError.message)
+
+      setSuccess(`${material.name} stock reset to zero. Movement history was preserved.`)
+      await refreshData()
+    } catch (resetError) {
+      setError(resetError instanceof Error ? resetError.message : 'Unable to reset stock.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function handleResetMaterial(material: ProjectData['materials'][number]) {
+    const currentQuantity = data ? getStockOnHand(material.id, data.movements) : 0
+    setConfirmation({
+      title: 'Reset material stock to zero?',
+      message: `This will change ${material.name} from ${currentQuantity.toLocaleString()} ${material.unit} to zero. A stock adjustment will be added; earlier movement history will remain.`,
+      confirmLabel: 'Reset stock',
+      action: () => resetMaterialStock(material.id),
+    })
+  }
+
+  async function confirmPendingAction() {
+    if (!confirmation) return
+    const { action } = confirmation
+    setConfirmation(null)
+    await action()
+  }
+
   async function handleSignOut() {
     const { error: signOutError } = await supabase.auth.signOut()
     if (signOutError) setError(signOutError.message)
+  }
+
+  function handlePrint() {
+    if (!Object.values(printSelection).some(Boolean)) {
+      setError('Select at least one activity type to print.')
+      return
+    }
+    window.print()
   }
 
   return (
@@ -301,7 +512,6 @@ function AdminPanel({ onClose }: Props) {
             <p>Use an admin account created in your Supabase project.</p>
             <label>Email<input name="email" type="email" autoComplete="username" required /></label>
             <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
-            {error && <p className="form-error" role="alert">{error}</p>}
             <button className="button button-primary" type="submit">Sign in</button>
           </form>
         ) : (
@@ -310,9 +520,154 @@ function AdminPanel({ onClose }: Props) {
               <span>Signed in as {session.user.email}</span>
               <button className="button button-outline" onClick={handleSignOut}>Sign out</button>
             </div>
-            {error && <div className="notice notice-error" role="alert">{error}</div>}
-            {success && <div className="notice notice-success" role="status">{success}</div>}
             {loading && <p className="loading-message">Refreshing saved records...</p>}
+
+            <section className="admin-records print-controls">
+              <div className="print-controls-header">
+                <div>
+                  <h3>Print daily activities</h3>
+                  <p>Select a date and the activity types to include.</p>
+                </div>
+                <button className="button button-primary" type="button" disabled={!data || loading} onClick={handlePrint}>
+                  Print selected activities
+                </button>
+              </div>
+              <div className="print-options">
+                <label className="print-date-control">
+                  Activity date
+                  <input
+                    type="date"
+                    value={printDate}
+                    onChange={(event) => setPrintDate(event.target.value || today)}
+                  />
+                </label>
+                <label className="print-date-control">
+                  Material
+                  <select
+                    value={printMaterialId}
+                    onChange={(event) => setPrintMaterialId(event.target.value)}
+                    disabled={!printSelection.movements}
+                  >
+                    <option value="all">All materials</option>
+                    {data?.materials.map((material) => (
+                      <option key={material.id} value={material.id}>{material.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="print-activity-options">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={Object.values(printSelection).every(Boolean)}
+                      onChange={(event) => {
+                        const checked = event.target.checked
+                        setPrintSelection({
+                          movements: checked,
+                          dailyLogs: checked,
+                          updates: checked,
+                          attendance: checked,
+                        })
+                      }}
+                    />
+                    All activities
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={printSelection.movements} onChange={(event) => setPrintSelection((selection) => ({ ...selection, movements: event.target.checked }))} />
+                    Stock movements
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={printSelection.dailyLogs} onChange={(event) => setPrintSelection((selection) => ({ ...selection, dailyLogs: event.target.checked }))} />
+                    Daily logs
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={printSelection.updates} onChange={(event) => setPrintSelection((selection) => ({ ...selection, updates: event.target.checked }))} />
+                    Published updates
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={printSelection.attendance} onChange={(event) => setPrintSelection((selection) => ({ ...selection, attendance: event.target.checked }))} />
+                    Labour attendance
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <section className="print-sheet">
+              <header className="print-report-header">
+                <p>Residential Project Control</p>
+                <h1>Daily site activity report</h1>
+                <p>Activity date: {formatDate(printDate)}</p>
+              </header>
+
+              {printSelection.movements && (
+                <section>
+                  <h2>Stock movements{printMaterialId === 'all' ? '' : ` — ${data?.materials.find((material) => material.id === printMaterialId)?.name ?? ''}`}</h2>
+                  {movementsForPrint.length ? (
+                    <table>
+                      <thead><tr><th>Material</th><th>Movement</th><th>Quantity change</th><th>Counted stock</th><th>Notes</th></tr></thead>
+                      <tbody>{movementsForPrint.map((movement) => {
+                        const material = data?.materials.find((item) => item.id === movement.material_id)
+                        return (
+                          <tr key={movement.id}>
+                            <td>{material?.name ?? 'Unknown material'}</td>
+                            <td>{movementLabel(movement)}</td>
+                            <td>{movementQuantityChange(movement)} {material?.unit ?? ''}</td>
+                            <td>{typeof movement.counted_quantity !== 'number' ? '—' : `${movement.counted_quantity.toLocaleString()} ${material?.unit ?? ''}`}</td>
+                            <td>{movement.notes || '—'}</td>
+                          </tr>
+                        )
+                      })}</tbody>
+                    </table>
+                  ) : <p>No stock movements recorded for this selection.</p>}
+                </section>
+              )}
+
+              {printSelection.dailyLogs && (
+                <section>
+                  <h2>Daily work logs</h2>
+                  {dailyLogsForPrint.length ? (
+                    <table>
+                      <thead><tr><th>Work completed</th><th>Challenges / notes</th></tr></thead>
+                      <tbody>{dailyLogsForPrint.map((log) => (
+                        <tr key={log.id}><td>{log.work_completed}</td><td>{log.challenges || '—'}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  ) : <p>No daily logs recorded for this date.</p>}
+                </section>
+              )}
+
+              {printSelection.updates && (
+                <section>
+                  <h2>Published updates</h2>
+                  {updatesForPrint.length ? (
+                    <table>
+                      <thead><tr><th>Update</th><th>Information</th></tr></thead>
+                      <tbody>{updatesForPrint.map((update) => (
+                        <tr key={update.id}><td>{update.title}</td><td>{update.content}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  ) : <p>No published updates recorded for this date.</p>}
+                </section>
+              )}
+
+              {printSelection.attendance && (
+                <section>
+                  <h2>Labour attendance</h2>
+                  {attendanceForPrint.length ? (
+                    <table>
+                      <thead><tr><th>Trade / crew</th><th>Workers</th><th>Hours per worker</th><th>Notes</th></tr></thead>
+                      <tbody>{attendanceForPrint.map((entry) => (
+                        <tr key={entry.id}>
+                          <td>{entry.trade}</td>
+                          <td>{entry.worker_count}</td>
+                          <td>{entry.hours}</td>
+                          <td>{entry.notes || '—'}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  ) : <p>No attendance recorded for this date.</p>}
+                </section>
+              )}
+            </section>
 
             <div className="admin-grid">
               <form className="form-card" onSubmit={handleAddMaterial}>
@@ -323,7 +678,7 @@ function AdminPanel({ onClose }: Props) {
                   <label>Low-stock alert at<input name="reorder_level" type="number" min="0" step="any" defaultValue="0" required /></label>
                 </div>
                 <label>Opening stock<input name="opening_stock" type="number" min="0" step="any" defaultValue="0" required /></label>
-                <button className="button button-primary" disabled={saving}>Add material</button>
+                <button className="button button-primary" disabled={saving || loading || !data}>Add material</button>
               </form>
 
               <form className="form-card" onSubmit={handleStockMovement}>
@@ -348,6 +703,25 @@ function AdminPanel({ onClose }: Props) {
                 <label>Date<input name="movement_date" type="date" defaultValue={today} required /></label>
                 <label>Notes<input name="notes" /></label>
                 <button className="button button-primary" disabled={saving || !data?.materials.length}>Save movement</button>
+              </form>
+
+              <form className="form-card" onSubmit={handleStockCount}>
+                <h3>Reconcile physical stock</h3>
+                <p>Enter the amount counted on site. The difference is recorded as an adjustment; earlier movements stay in the history.</p>
+                <label>Material
+                  <select name="material_id" required defaultValue="">
+                    <option value="" disabled>Select material</option>
+                    {data?.materials.map((material) => (
+                      <option key={material.id} value={material.id}>
+                        {material.name} — {getStockOnHand(material.id, data.movements).toLocaleString()} {material.unit} on record
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>Physical quantity counted<input name="counted_quantity" type="number" min="0" step="any" required /></label>
+                <label>Count date<input name="count_date" type="date" defaultValue={today} required /></label>
+                <label>Reason / notes<input name="count_notes" required /></label>
+                <button className="button button-primary" disabled={saving || !data?.materials.length}>Save stock count</button>
               </form>
 
               <form className="form-card" onSubmit={handleDailyLog}>
@@ -383,12 +757,34 @@ function AdminPanel({ onClose }: Props) {
               {data?.materials.length ? (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Material</th><th>Remaining</th><th>Alert level</th></tr></thead>
+                    <thead><tr><th>Material</th><th>Remaining</th><th>Alert level</th><th>Actions</th></tr></thead>
                     <tbody>{data.materials.map((material) => (
                       <tr key={material.id}>
                         <td>{material.name}</td>
                         <td>{getStockOnHand(material.id, data.movements).toLocaleString()} {material.unit}</td>
                         <td>{material.reorder_level.toLocaleString()} {material.unit}</td>
+                        <td>
+                          <div className="stock-row-actions">
+                            <button
+                              className="button button-danger"
+                              type="button"
+                              disabled={saving}
+                              aria-label={`Reset ${material.name} stock to zero`}
+                              onClick={() => handleResetMaterial(material)}
+                            >
+                              Reset
+                            </button>
+                            <button
+                              className="button button-danger"
+                              type="button"
+                              disabled={saving}
+                              aria-label={`Delete ${material.name} and its stock movement history`}
+                              onClick={() => handleDeleteMaterial(material)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}</tbody>
                   </table>
@@ -445,9 +841,85 @@ function AdminPanel({ onClose }: Props) {
                 </div>
               ) : <p className="empty-state">No public updates have been published.</p>}
             </section>
+
+            <section className="admin-records">
+              <div className="movement-history-header">
+                <h3>Stock movement history</h3>
+                <label className="movement-date-filter">
+                  View date
+                  <input
+                    type="date"
+                    value={movementDate}
+                    onChange={(event) => setMovementDate(event.target.value || today)}
+                  />
+                </label>
+              </div>
+              {movementsForSelectedDate.length ? (
+                <div className="table-wrap movement-history-table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>Date</th><th>Material</th><th>Movement</th><th>Quantity change</th><th>Counted stock</th><th>Notes</th></tr>
+                    </thead>
+                    <tbody>
+                      {movementsForSelectedDate.map((movement) => {
+                        const material = data?.materials.find((item) => item.id === movement.material_id)
+                        return (
+                          <tr key={movement.id}>
+                            <td>{formatDate(movement.movement_date)}</td>
+                            <td>{material?.name ?? 'Unknown material'}</td>
+                            <td>{movementLabel(movement)}</td>
+                            <td>{movementQuantityChange(movement)} {material?.unit ?? ''}</td>
+                            <td>{typeof movement.counted_quantity !== 'number' ? '—' : `${movement.counted_quantity.toLocaleString()} ${material?.unit ?? ''}`}</td>
+                            <td>{movement.notes || '—'}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <p className="empty-state">No stock movements recorded for {formatDate(movementDate)}.</p>}
+            </section>
           </>
         )}
       </section>
+      {(error || success) && (
+        <div className="toast-stack">
+          {error && <Toast key={`error:${error}`} type="error" message={error} />}
+          {success && <Toast key={`success:${success}`} type="success" message={success} />}
+        </div>
+      )}
+      {confirmation && (
+        <div className="confirm-backdrop">
+          <section
+            className="confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-title"
+            aria-describedby="confirm-message"
+          >
+            <p className="eyebrow">PLEASE CONFIRM</p>
+            <h2 id="confirm-title">{confirmation.title}</h2>
+            <p id="confirm-message">{confirmation.message}</p>
+            <div className="confirm-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={() => setConfirmation(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-danger-confirm"
+                type="button"
+                disabled={saving}
+                onClick={() => void confirmPendingAction()}
+              >
+                {confirmation.confirmLabel}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

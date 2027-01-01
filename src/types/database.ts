@@ -11,14 +11,17 @@ export type MaterialInsert = Omit<Material, 'id' | 'created_at'>
 export type StockMovement = {
   id: string
   material_id: string
-  movement_type: 'received' | 'used'
+  movement_type: 'received' | 'used' | 'adjustment'
   quantity: number
+  counted_quantity: number | null
   movement_date: string
   notes: string | null
   created_at: string
 }
 
-export type StockMovementInsert = Omit<StockMovement, 'id' | 'created_at'>
+export type StockMovementInsert = Omit<StockMovement, 'id' | 'created_at' | 'counted_quantity'> & {
+  counted_quantity?: number | null
+}
 
 export type DailyLog = {
   id: string

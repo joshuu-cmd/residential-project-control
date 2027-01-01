@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Toast from '../components/Toast'
 import { fetchProjectData, formatDate, getStockOnHand } from '../lib/projectData'
 import type { ProjectData } from '../lib/projectData'
 
@@ -50,9 +51,12 @@ function PublicDashboard() {
       </section>
 
       {error && (
-        <div className="notice notice-error" role="alert">
-          <strong>Project data is not available.</strong>
-          <span>{error} Check that the Supabase setup in <code>supabase/schema.sql</code> has been applied.</span>
+        <div className="toast-stack">
+          <Toast
+            key={error}
+            type="error"
+            message={`Project data is not available. ${error} Check that the Supabase setup in supabase/schema.sql has been applied.`}
+          />
         </div>
       )}
 
