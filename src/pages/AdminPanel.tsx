@@ -22,10 +22,32 @@ type PrintSelection = {
   attendance: boolean
 }
 
+type PrintPeriod = 'day' | 'week' | 'month'
+
 type Movement = ProjectData['movements'][number]
 
 const now = new Date()
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
+function getPrintDateRange(date: string, period: PrintPeriod): { start: string; end: string } {
+  const selectedDate = new Date(`${date}T00:00:00Z`)
+  const start = new Date(selectedDate)
+  const end = new Date(selectedDate)
+
+  if (period === 'week') {
+    const daysFromMonday = (selectedDate.getUTCDay() + 6) % 7
+    start.setUTCDate(selectedDate.getUTCDate() - daysFromMonday)
+    end.setUTCDate(start.getUTCDate() + 6)
+  } else if (period === 'month') {
+    start.setUTCDate(1)
+    end.setUTCMonth(selectedDate.getUTCMonth() + 1, 0)
+  }
+
+  return {
+    start: start.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10),
+  }
+}
 
 function movementLabel(movement: Movement): string {
   if (movement.movement_type === 'received') return 'Received'
@@ -46,6 +68,7 @@ function AdminPanel({ onClose }: Props) {
   const [saving, setSaving] = useState(false)
   const [movementDate, setMovementDate] = useState(today)
   const [printDate, setPrintDate] = useState(today)
+  const [printPeriod, setPrintPeriod] = useState<PrintPeriod>('day')
   const [printMaterialId, setPrintMaterialId] = useState('all')
   const [printSelection, setPrintSelection] = useState<PrintSelection>({
     movements: true,
@@ -57,11 +80,15 @@ function AdminPanel({ onClose }: Props) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null)
+  const printDateRange = getPrintDateRange(printDate, printPeriod)
+  const printDateLabel = printDateRange.start === printDateRange.end
+    ? formatDate(printDateRange.start)
+    : `${formatDate(printDateRange.start)} - ${formatDate(printDateRange.end)}`
   const movementsForSelectedDate = data?.movements.filter(
     (movement) => movement.movement_date === movementDate,
   ) ?? []
   const movementsThroughPrintDate = data?.movements.filter(
-    (movement) => movement.movement_date <= printDate,
+    (movement) => movement.movement_date <= printDateRange.end,
   ) ?? []
   const stockForPrint = data?.materials
     .filter((material) => printMaterialId === 'all' || material.id === printMaterialId)
@@ -71,17 +98,18 @@ function AdminPanel({ onClose }: Props) {
     })) ?? []
   const movementsForPrint = data?.movements.filter((movement) =>
     printSelection.movements &&
-    movement.movement_date === printDate &&
+    movement.movement_date >= printDateRange.start &&
+    movement.movement_date <= printDateRange.end &&
     (printMaterialId === 'all' || movement.material_id === printMaterialId),
   ) ?? []
   const dailyLogsForPrint = data?.dailyLogs.filter(
-    (log) => printSelection.dailyLogs && log.work_date === printDate,
+    (log) => printSelection.dailyLogs && log.work_date >= printDateRange.start && log.work_date <= printDateRange.end,
   ) ?? []
   const updatesForPrint = data?.updates.filter(
-    (update) => printSelection.updates && update.created_at.slice(0, 10) === printDate,
+    (update) => printSelection.updates && update.created_at.slice(0, 10) >= printDateRange.start && update.created_at.slice(0, 10) <= printDateRange.end,
   ) ?? []
   const attendanceForPrint = data?.labour.filter(
-    (entry) => printSelection.attendance && entry.attendance_date === printDate,
+    (entry) => printSelection.attendance && entry.attendance_date >= printDateRange.start && entry.attendance_date <= printDateRange.end,
   ) ?? []
 
   useEffect(() => {
@@ -534,16 +562,29 @@ function AdminPanel({ onClose }: Props) {
             <section className="admin-records print-controls">
               <div className="print-controls-header">
                 <div>
-                  <h3>Print daily activities</h3>
-                  <p>Select a date and the activity types to include.</p>
+                  <h3>Print site activities</h3>
+                  <p>Select a day, week, or month and the activity types to include.</p>
                 </div>
                 <button className="button button-primary" type="button" disabled={!data || loading} onClick={handlePrint}>
                   Print selected activities
                 </button>
               </div>
               <div className="print-options">
+                <div className="print-period-control" role="group" aria-label="Activity period">
+                  {(['day', 'week', 'month'] as const).map((period) => (
+                    <button
+                      className={`print-period-button${printPeriod === period ? ' is-active' : ''}`}
+                      key={period}
+                      type="button"
+                      aria-pressed={printPeriod === period}
+                      onClick={() => setPrintPeriod(period)}
+                    >
+                      {period[0].toUpperCase() + period.slice(1)}
+                    </button>
+                  ))}
+                </div>
                 <label className="print-date-control">
-                  Activity date
+                  {printPeriod === 'day' ? 'Activity date' : 'Date in period'}
                   <input
                     type="date"
                     value={printDate}
@@ -603,15 +644,15 @@ function AdminPanel({ onClose }: Props) {
             <section className="print-sheet">
               <header className="print-report-header">
                 <p>Residential Project Control</p>
-                <h1>Daily site activity report</h1>
-                <p>Activity date: {formatDate(printDate)}</p>
+                <h1>{printPeriod === 'day' ? 'Daily' : printPeriod === 'week' ? 'Weekly' : 'Monthly'} site activity report</h1>
+                <p>Activity period: {printDateLabel}</p>
               </header>
 
               {printSelection.movements && (
                 <section>
                   <h2>Stock movements{printMaterialId === 'all' ? '' : ` — ${data?.materials.find((material) => material.id === printMaterialId)?.name ?? ''}`}</h2>
                   <section className="print-stock-summary">
-                    <h3>Remaining stock at end of day</h3>
+                    <h3>Remaining stock at end of period</h3>
                     {stockForPrint.length ? (
                       <table>
                         <thead><tr><th>Material</th><th>Remaining</th><th>Reorder level</th></tr></thead>
@@ -631,11 +672,12 @@ function AdminPanel({ onClose }: Props) {
                   </section>
                   {movementsForPrint.length ? (
                     <table>
-                      <thead><tr><th>Material</th><th>Movement</th><th>Quantity change</th><th>Counted stock</th><th>Notes</th></tr></thead>
+                      <thead><tr><th>Date</th><th>Material</th><th>Movement</th><th>Quantity change</th><th>Counted stock</th><th>Notes</th></tr></thead>
                       <tbody>{movementsForPrint.map((movement) => {
                         const material = data?.materials.find((item) => item.id === movement.material_id)
                         return (
                           <tr key={movement.id}>
+                            <td>{formatDate(movement.movement_date)}</td>
                             <td>{material?.name ?? 'Unknown material'}</td>
                             <td>{movementLabel(movement)}</td>
                             <td>{movementQuantityChange(movement)} {material?.unit ?? ''}</td>
@@ -654,12 +696,12 @@ function AdminPanel({ onClose }: Props) {
                   <h2>Daily work logs</h2>
                   {dailyLogsForPrint.length ? (
                     <table>
-                      <thead><tr><th>Work completed</th><th>Challenges / notes</th></tr></thead>
+                      <thead><tr><th>Date</th><th>Work completed</th><th>Challenges / notes</th></tr></thead>
                       <tbody>{dailyLogsForPrint.map((log) => (
-                        <tr key={log.id}><td>{log.work_completed}</td><td>{log.challenges || '—'}</td></tr>
+                        <tr key={log.id}><td>{formatDate(log.work_date)}</td><td>{log.work_completed}</td><td>{log.challenges || '—'}</td></tr>
                       ))}</tbody>
                     </table>
-                  ) : <p>No daily logs recorded for this date.</p>}
+                  ) : <p>No daily logs recorded for this period.</p>}
                 </section>
               )}
 
@@ -668,12 +710,12 @@ function AdminPanel({ onClose }: Props) {
                   <h2>Published updates</h2>
                   {updatesForPrint.length ? (
                     <table>
-                      <thead><tr><th>Update</th><th>Information</th></tr></thead>
+                      <thead><tr><th>Date</th><th>Update</th><th>Information</th></tr></thead>
                       <tbody>{updatesForPrint.map((update) => (
-                        <tr key={update.id}><td>{update.title}</td><td>{update.content}</td></tr>
+                        <tr key={update.id}><td>{formatDate(update.created_at.slice(0, 10))}</td><td>{update.title}</td><td>{update.content}</td></tr>
                       ))}</tbody>
                     </table>
-                  ) : <p>No published updates recorded for this date.</p>}
+                  ) : <p>No published updates recorded for this period.</p>}
                 </section>
               )}
 
@@ -682,9 +724,10 @@ function AdminPanel({ onClose }: Props) {
                   <h2>Labour attendance</h2>
                   {attendanceForPrint.length ? (
                     <table>
-                      <thead><tr><th>Trade / crew</th><th>Workers</th><th>Hours per worker</th><th>Notes</th></tr></thead>
+                      <thead><tr><th>Date</th><th>Trade / crew</th><th>Workers</th><th>Hours per worker</th><th>Notes</th></tr></thead>
                       <tbody>{attendanceForPrint.map((entry) => (
                         <tr key={entry.id}>
+                          <td>{formatDate(entry.attendance_date)}</td>
                           <td>{entry.trade}</td>
                           <td>{entry.worker_count}</td>
                           <td>{entry.hours}</td>
@@ -692,7 +735,7 @@ function AdminPanel({ onClose }: Props) {
                         </tr>
                       ))}</tbody>
                     </table>
-                  ) : <p>No attendance recorded for this date.</p>}
+                  ) : <p>No attendance recorded for this period.</p>}
                 </section>
               )}
             </section>

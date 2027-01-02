@@ -650,9 +650,38 @@ tbody tr:last-child td {
 
 .print-options {
   display: grid;
-  grid-template-columns: minmax(150px, 190px) minmax(150px, 210px) 1fr;
+  grid-template-columns: auto minmax(150px, 190px) minmax(150px, 210px) 1fr;
   align-items: start;
   gap: 1rem;
+}
+
+.print-period-control {
+  display: inline-flex;
+  min-height: 40px;
+  padding: 3px;
+  border: 1px solid #dce4e5;
+  border-radius: 8px;
+  background: #f5f7f8;
+}
+
+.print-period-button {
+  padding: 0.4rem 0.7rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #53656c;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.print-period-button.is-active {
+  background: #176355;
+  color: #fff;
+}
+
+.print-period-button:focus-visible {
+  outline: 2px solid #398879;
+  outline-offset: 2px;
 }
 
 .print-date-control {
@@ -761,6 +790,14 @@ tbody tr:last-child td {
 
   .print-options {
     grid-template-columns: 1fr;
+  }
+
+  .print-period-control {
+    width: 100%;
+  }
+
+  .print-period-button {
+    flex: 1;
   }
 
   .form-card-wide {
