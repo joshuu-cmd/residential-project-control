@@ -1,7 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import Toast from '../components/Toast'
 import { supabase } from '../config/supabase'
-import { fetchProjectData, formatDate, getStockOnHand } from '../lib/projectData'
+import {
+  fetchProjectData,
+  formatDate,
+  formatMovementQuantityChange,
+  formatMovementType,
+  getStockOnHand,
+} from '../lib/projectData'
 import type { ProjectData } from '../lib/projectData'
 
 type Props = {
@@ -24,8 +30,6 @@ type PrintSelection = {
 
 type PrintPeriod = 'day' | 'week' | 'month'
 
-type Movement = ProjectData['movements'][number]
-
 const now = new Date()
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
@@ -47,18 +51,6 @@ function getPrintDateRange(date: string, period: PrintPeriod): { start: string; 
     start: start.toISOString().slice(0, 10),
     end: end.toISOString().slice(0, 10),
   }
-}
-
-function movementLabel(movement: Movement): string {
-  if (movement.movement_type === 'received') return 'Received'
-  if (movement.movement_type === 'used') return 'Used'
-  return 'Stock count adjustment'
-}
-
-function movementQuantityChange(movement: Movement): string {
-  if (movement.movement_type === 'used') return `-${movement.quantity.toLocaleString()}`
-  if (movement.quantity > 0) return `+${movement.quantity.toLocaleString()}`
-  return movement.quantity.toLocaleString()
 }
 
 function AdminPanel({ onClose }: Props) {
@@ -584,11 +576,16 @@ function AdminPanel({ onClose }: Props) {
                   ))}
                 </div>
                 <label className="print-date-control">
-                  {printPeriod === 'day' ? 'Activity date' : 'Date in period'}
+                  {printPeriod === 'month' ? 'Activity month' : printPeriod === 'day' ? 'Activity date' : 'Date in period'}
                   <input
-                    type="date"
-                    value={printDate}
-                    onChange={(event) => setPrintDate(event.target.value || today)}
+                    type={printPeriod === 'month' ? 'month' : 'date'}
+                    value={printPeriod === 'month' ? printDate.slice(0, 7) : printDate}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      setPrintDate(printPeriod === 'month'
+                        ? value ? `${value}-01` : `${today.slice(0, 7)}-01`
+                        : value || today)
+                    }}
                   />
                 </label>
                 <label className="print-date-control">
@@ -679,8 +676,8 @@ function AdminPanel({ onClose }: Props) {
                           <tr key={movement.id}>
                             <td>{formatDate(movement.movement_date)}</td>
                             <td>{material?.name ?? 'Unknown material'}</td>
-                            <td>{movementLabel(movement)}</td>
-                            <td>{movementQuantityChange(movement)} {material?.unit ?? ''}</td>
+                            <td>{formatMovementType(movement)}</td>
+                            <td>{formatMovementQuantityChange(movement)} {material?.unit ?? ''}</td>
                             <td>{typeof movement.counted_quantity !== 'number' ? '—' : `${movement.counted_quantity.toLocaleString()} ${material?.unit ?? ''}`}</td>
                             <td>{movement.notes || '—'}</td>
                           </tr>
@@ -946,8 +943,8 @@ function AdminPanel({ onClose }: Props) {
                           <tr key={movement.id}>
                             <td>{formatDate(movement.movement_date)}</td>
                             <td>{material?.name ?? 'Unknown material'}</td>
-                            <td>{movementLabel(movement)}</td>
-                            <td>{movementQuantityChange(movement)} {material?.unit ?? ''}</td>
+                            <td>{formatMovementType(movement)}</td>
+                            <td>{formatMovementQuantityChange(movement)} {material?.unit ?? ''}</td>
                             <td>{typeof movement.counted_quantity !== 'number' ? '—' : `${movement.counted_quantity.toLocaleString()} ${material?.unit ?? ''}`}</td>
                             <td>{movement.notes || '—'}</td>
                           </tr>

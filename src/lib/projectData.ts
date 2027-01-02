@@ -50,6 +50,18 @@ export function getStockOnHand(materialId: string, movements: StockMovement[]): 
   }, 0)
 }
 
+export function formatMovementType(movement: StockMovement): string {
+  if (movement.movement_type === 'received') return 'Received'
+  if (movement.movement_type === 'used') return 'Used'
+  return 'Stock count adjustment'
+}
+
+export function formatMovementQuantityChange(movement: StockMovement): string {
+  if (movement.movement_type === 'used') return `-${movement.quantity.toLocaleString()}`
+  if (movement.quantity > 0) return `+${movement.quantity.toLocaleString()}`
+  return movement.quantity.toLocaleString()
+}
+
 export function formatDate(date: string): string {
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
     year: 'numeric',
